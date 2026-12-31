@@ -1,0 +1,191 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 17,
+              "triggerAtMinute": 1
+            },
+            {}
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a20df0e0-c5a3-46f7-9a70-a261a8358e59",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n    COALESCE(NULLIF(TRIM(Hub_Location), ''), 'Unknown Hub') AS Hub_Location,\n    COALESCE(NULLIF(TRIM(Carrier_Partner), ''), 'Unknown Carrier') AS Carrier_Partner,\n    COUNT(DISTINCT TRIM(PO_ID)) AS Total_Orders,\n    ROUND(SUM(CAST(NULLIF(TRIM(Received_Qty), '') AS DECIMAL(12,2))) / NULLIF(SUM(CAST(NULLIF(TRIM(Order_Qty), '') AS DECIMAL(12,2))), 0) * 100, 2) AS Avg_Fill_Rate_Pct,\n    ROUND(AVG(CASE WHEN LOWER(Delivery_Status) LIKE '%on%time%' THEN 1 ELSE 0 END) * 100, 2) AS On_Time_Pct,\n    ROUND(AVG(CASE WHEN LOWER(Delivery_Status) LIKE '%on%time%' THEN 1 ELSE 0 END) * (SUM(CAST(NULLIF(TRIM(Received_Qty), '') AS DECIMAL(12,2))) / NULLIF(SUM(CAST(NULLIF(TRIM(Order_Qty), '') AS DECIMAL(12,2))), 0)) * 100, 2) AS OTIF_Pct,\n    ROUND(AVG(GREATEST(DATEDIFF(STR_TO_DATE(TRIM(Actual_Delivery_Date), '%Y-%m-%d'), STR_TO_DATE(TRIM(Expected_Delivery_Date), '%Y-%m-%d')), 0)), 2) AS Avg_Delay_Days\nFROM supply_chain_db.raw_supply_chain\nWHERE PO_ID IS NOT NULL AND TRIM(PO_ID) <> ''\nGROUP BY \n    COALESCE(NULLIF(TRIM(Hub_Location), ''), 'Unknown Hub'),\n    COALESCE(NULLIF(TRIM(Carrier_Partner), ''), 'Unknown Carrier')\nORDER BY OTIF_Pct ASC;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        0
+      ],
+      "id": "026c7c28-860c-40e9-9065-b0e608235c76",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "mySql": {
+          "id": "VvjlvpYBE31eKNj3",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "mis_data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "e4055e3e-d80c-4934-8c7f-92dc422adcd0",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a Supply Chain MIS Analyst. Review today's Hub and Carrier KPI scorecard:\n\n{{ JSON.stringify($json.mis_data) }}\n\nWrite a crisp, executive-ready daily MIS report in clean HTML format covering:\n1. Overall Performance Snapshot (Average Fill Rate %, OTIF %, and Delay Days across all hubs)\n2. Bottom 3 Underperforming Hub + Carrier Combinations needing immediate attention\n3. Top 3 Best-Performing Lanes\n4. 3 Actionable Next Steps for Operations\n",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        400,
+        0
+      ],
+      "id": "fbc03ff3-2914-4e79-9a77-55416d97a00c",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        320,
+        208
+      ],
+      "id": "bcc75380-89b6-44de-ab38-342e6b254a19",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "yhYPCZsVxMTCO1iJ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "dongresandeep40@gmail.com",
+        "toEmail": "nikheetasandeep@gmail.com",
+        "subject": "Daily Supply Chain MIS Report",
+        "html": "={{ $json.text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        528,
+        0
+      ],
+      "id": "a0399ff9-3674-4975-8a85-1b47fbdfebb4",
+      "name": "Send an Email",
+      "webhookId": "b66f04cf-1df3-4fdb-bb96-2fdd66e56764",
+      "credentials": {
+        "smtp": {
+          "id": "LyMiiEdeIvx8v48C",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Send an Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "0050860e-a219-4fa4-a17a-f62bedc57a95",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "13fdc8dbffa3b3b7cf8f1795bfd2bc52306ac3a282ed92d849887a4140dd85ff"
+  },
+  "nodeGroups": [],
+  "id": "3vqUob7kjf74W4kJ",
+  "tags": []
+}
